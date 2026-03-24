@@ -1,0 +1,255 @@
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cstdlib>
+#include <ctime>
+#include <thread>
+#include <chrono>
+
+#ifdef _WIN32
+    #include <windows.h>
+#elif __APPLE__
+    #include <ApplicationServices/ApplicationServices.h>
+#endif
+
+using namespace std;
+
+vector<string> ttov(string txt); //text to vector
+vector<char> wtocv(string word); //word to char vector
+void SendChar(wchar_t ch); //sending characters
+void SendVk(WORD vk); //sending special keys
+bool filecheck(string filepath);
+
+int main(){
+    //seed for rand
+    srand(time(0));
+
+    string text;
+    string filepath;
+
+    //for inside the loop
+    vector<string> words; //vector of the words
+    vector<char> let{}; //vector of the letters in a word
+    vector<int> wrpos; //wrong position
+    int randwr=0; //chance of being wrong
+    char randc='a'; //the random char if it is to be wrong
+    int randcn=0; //rand number 0-25 to add to randc
+    int ct=0; //continue typing
+    int wait=0; //wait time for keystrokes
+    int wrposback=0; //wrong posibility for backspaces
+
+    cout<<"Ensure no smart/dynamic chars present";
+
+    do{
+        cout<<"Path to text file (.txt): ";
+        getline(cin, filepath);
+    }while (!filecheck(filepath));
+    
+    cout<<"10 seconds until program will type!\n";
+    this_thread::sleep_for(chrono::seconds(10));
+
+    ifstream file(filepath);
+    while (getline(file, text)){
+        words=ttov(text); //seperates all the words
+        //for every word in the words vector, do the j for loop to them
+        for (int i=0; i<words.size(); i++){
+            let=wtocv(words[i]); //seperate all the chars in an individual word
+            for (int j=0; j<let.size(); j++){
+                randwr=rand()%100;
+                //5 percent chance of wrong letter
+                if (randwr>=4){ //if not wrong just send the char
+                    SendChar((wchar_t)let[j]);
+                }
+                else{
+                    wrpos.push_back(j); //saves position of wrong char
+                    randcn=rand()%26; //decides what char a-z wrong letter will be
+                    randc=randc+randcn;
+                    SendChar((wchar_t)randc);
+
+                    if (j==0){ //decides if char will get backspaced or word will type fully
+                        ct=rand()%3;
+                    }
+
+                    if (ct>=0 && ct<2){ //correct right after
+                        wait=(rand()%(200))+150; //wait for the backspace
+                        this_thread::sleep_for(chrono::milliseconds(wait));
+
+                        SendVk(VK_BACK); //backspaces
+
+                        //wait time between next keystroke
+                        wait=(rand()%(200))+150;
+                        this_thread::sleep_for(chrono::milliseconds(wait));
+
+                        SendChar((wchar_t)let[j]); //types corret char
+                    }
+                }
+
+                if ((j+1)==let.size() && ct==2){ //if at the end of the loop/word correct
+                    //backspace to first wrong index or whole word and retype correct
+
+                    //wait time between correcting
+                    wait=(rand()%(200))+300;
+                    this_thread::sleep_for(chrono::milliseconds(wait));
+
+                    //decide wether to backspace all or to first wrong
+                    wrposback=rand()%4;
+                    int in=0; //index to backspace to
+
+                    if (wrposback<=2){ //75 percent of times to first wrong index
+                        in=wrpos[0];
+                    }
+                    else{
+                        in=0;
+                    }
+
+                    //backspace to index
+                    for (int b=let.size()-1; b>=in; b--){
+                        wait=(rand()%200)+150;
+                        this_thread::sleep_for(chrono::milliseconds(wait));
+                        SendVk(VK_BACK);
+                    }
+
+                    //retype from index
+                    for (int k=in; k<let.size(); k++){
+                        wait=(rand()%200)+150;
+                        this_thread::sleep_for(chrono::milliseconds(wait));
+                        SendChar((wchar_t)let[k]);
+                    }
+                }
+                //resets the rand char
+                randc='a';
+
+                //wait time between keystrokes
+                wait=(rand()%(200))+150;
+                this_thread::sleep_for(chrono::milliseconds(wait));
+            }//for every letter of a word
+            //reset ct for next word
+            ct=0;
+            wrpos.clear();
+
+            //space between words
+            if ((i+1)!=words.size()){
+                SendVk(VK_SPACE);
+            }
+
+            //wait more between words
+            wait=(rand()%(200))+300;
+            this_thread::sleep_for(chrono::milliseconds(wait));
+        }//for every word in words
+        SendVk(VK_RETURN); //go to newline once file newline is reached
+
+        wait=(rand()%(200))+150;
+        this_thread::sleep_for(chrono::milliseconds(wait));
+    }//gets each line of a file
+
+    SendVk(VK_BACK); //backspaces extra newline that gets typed
+
+    file.close();
+    return 0;
+}
+
+//text to vector
+vector<string> ttov(string txt){
+    vector<string> words;
+    string word;
+    int lastspace=0;
+    for (int txtindex=0; txtindex<txt.length(); txtindex++){
+        //if the string index is a space ' ' then create a substring of every character, starting at the lastspace and the length of the lastspace to the current
+        if (txt[txtindex]==' '){
+            word=txt.substr(lastspace, txtindex-lastspace);
+            words.push_back(word);
+            lastspace=txtindex+1;
+        }
+    }
+
+    //handles the trailing word that does not have a space at the end
+    if (lastspace<txt.length()){
+        words.push_back(txt.substr(lastspace, txt.length()-lastspace));
+    }
+
+    return words;
+}
+
+//word to char vector
+vector<char> wtocv(string word){
+    vector<char> let;
+    //takes a word and stores every string index to a vector that gets returned
+    for (int i=0; i<word.length(); i++){
+        let.push_back(word[i]);
+    }
+
+    return let;
+}
+
+//send character
+void SendChar(wchar_t ch){
+    #ifdef _WIN32 //windows.h usage for sending keystroke events
+        INPUT input[2] = {}; //creates input event 
+
+        //sets first action to key down
+        input[0].type = INPUT_KEYBOARD;
+        input[0].ki.wScan = ch;
+        input[0].ki.dwFlags = KEYEVENTF_UNICODE;
+
+        //sets second action to key up
+        input[1].type = INPUT_KEYBOARD;
+        input[1].ki.wScan = ch;
+        input[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+
+        //sends input
+        SendInput(2, input, sizeof(INPUT));
+
+    #elif __APPLE__ //Aple lib for sending keystrokes
+        //key down
+        UniChar characters[1] = { static_cast<UniChar>(ch) };
+        CGEventRef keyDown = CGEventCreateKeyboardEvent(NULL, 0, true);
+        CGEventKeyboardSetUnicodeString(keyDown, 1, characters);
+
+        //key up
+        CGEventRef keyUp = CGEventCreateKeyboardEvent(NULL, 0, false);
+        CGEventKeyboardSetUnicodeString(keyUp, 1, characters);
+
+        //sends keystroke
+        CGEventPost(kCGHIDEventTap, keyDown);
+        CGEventPost(kCGHIDEventTap, keyUp);
+        CFRelease(keyDown);
+        CFRelease(keyUp);
+    #endif
+}
+
+//send special key
+void SendVk(WORD vk){
+    #ifdef _WIN32 //windows.h for sending special keys
+        INPUT input[2] = {}; //creates input event 
+
+        //sets first action to key down
+        input[0].type = INPUT_KEYBOARD;
+        input[0].ki.wVk = vk;
+        input[0].ki.dwFlags = 0;
+
+        //sets second action to key up
+        input[1] = input[0];
+        input[1].ki.dwFlags = KEYEVENTF_KEYUP;
+
+        //actually does the input
+        SendInput(2, input, sizeof(INPUT));
+
+    #elif __APPLE__ //apple for sending other keys
+        CGKeyCode macCode = VkToMac(vk);
+        if (macCode == 0) return; // unknown key
+    
+        CGEventRef keyDown = CGEventCreateKeyboardEvent(NULL, macCode, true);
+        CGEventRef keyUp   = CGEventCreateKeyboardEvent(NULL, macCode, false);
+
+        CGEventPost(kCGHIDEventTap, keyDown);
+        CGEventPost(kCGHIDEventTap, keyUp);
+
+        CFRelease(keyDown);
+        CFRelease(keyUp);
+    #endif
+}
+
+bool filecheck(string filepath){
+    ifstream file_check(filepath);
+    return file_check.good();
+}
